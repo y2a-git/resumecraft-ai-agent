@@ -9,7 +9,7 @@
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20Only)-teal.svg)](#quick-start-under-60-seconds)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#quick-start-under-60-seconds)
 
-> **[Drop your 30-second screen recording or demo GIF here!]**
+> **Windows (No Python Needed):** Download `ResumeCraftAI.exe` directly from the [Latest Release](https://github.com/y2a-git/resumecraft-ai-agent/releases/latest) and double-click to start.
 
 </div>
 
