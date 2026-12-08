@@ -1,0 +1,79 @@
+<div align="center">
+
+# ResumeCraft AI
+
+**Free, local AI Resume Builder, ATS Evidence Auditor & Day-of Interview Battlecard Agent — exports directly to PDF, Microsoft Word (`.doc`), and Markdown with zero `pip install`.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-brightgreen.svg)](https://www.python.org/)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20Only)-teal.svg)](#quick-start-under-60-seconds)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#quick-start-under-60-seconds)
+
+> **[Drop your 30-second screen recording or demo GIF here!]**
+
+</div>
+
+---
+
+## Why ResumeCraft AI?
+
+Most AI resume builders lock exports behind $29/month paywalls or hallucinate fake skills that fail during real interviews. **ResumeCraft AI** runs 100% locally in your browser with a strict **Zero-Hallucination Grounding Rule**:
+
+| Feature | Paid AI Resume Builders | ResumeCraft AI |
+| :--- | :--- | :--- |
+| **Cost** | $19–$49/month | **100% Free & Open Source (MIT)** |
+| **Setup Friction** | Accounts, Docker, or `pip` errors | **Double-click launch (zero dependencies)** |
+| **Resume Exports** | Paywalled PDF/Word downloads | **1-Click ATS PDF, Word (`.doc`) & Markdown** |
+| **Privacy** | Stores resumes on third-party servers | **100% Local (`resumecraft_memory.json`)** |
+| **Offline Mode** | Unusable without payment | **Built-in Local ATS Scanner + 5-Sec Sample Demo** |
+| **Interview Prep** | Separate paid add-on | **Included Gap-Targeted Interview Battlecard** |
+
+---
+
+## How the 4-Stage Agent Pipeline Works
+
+```mermaid
+graph LR
+    A[Resume + Job Description] --> B[Local ATS Keyword Engine]
+    B --> C[Step 1: Evidence-Grounded Audit]
+    C --> D[Step 2: Honest Bullet Rewrites]
+    D --> E[Step 3: Formatted ATS Resume Builder]
+    E --> F[Step 4: Day-of Interview Battlecard]
+    F --> G[Export PDF / Word .doc / Markdown]
+```
+
+1. **Formatted Resume Builder:** Generates an ATS-clean, single-column white-paper resume directly in your browser with 1-click **PDF**, **Microsoft Word (`.doc`)**, and **Markdown (`.md`)** export.
+2. **Evidence-Grounded ATS Audit:** Calculates keyword match scores and cites exact phrases from your resume—highlighting both verified strengths and missing JD terms.
+3. **Honest Bullet Rewrites:** Strengthens existing bullets using `[Add Metric]` placeholders instead of inventing fake numbers.
+4. **Day-of Interview Battlecard:** Creates a 30-second pitch, 5 gap-probing interview questions with STAR hints, a red-flag defense, and sharp questions to ask the hiring manager.
+
+---
+
+## Quick Start (Under 60 Seconds)
+
+1. Click the green **`Code`** button above → **Download ZIP** (or download from **Releases**).
+2. Extract the ZIP folder on your computer.
+3. Launch the app:
+   * **Windows:** Double-click `start_windows.bat`
+   * **macOS / Linux:** Run `bash start_mac_linux.sh` in Terminal
+4. Your browser opens automatically at `http://localhost:8766`.
+5. Click **"Load Sample Data (Try in 5s)"** → **"Build Tailored Resume & Battlecard"** to preview the formatted Resume Builder and export buttons immediately offline.
+6. Paste a free Gemini API key from Google AI Studio to unlock full live AI restructuring and interview coaching.
+
+---
+
+## Roadmap
+- [x] Zero-dependency local web UI & cross-platform launchers
+- [x] Formatted ATS Resume Builder with **PDF**, **Word (`.doc`)**, and **Markdown** exports
+- [x] Local ATS Keyword Scanner + 1-click Sample Data
+- [x] 4-Stage Grounded Agent Pipeline + local application history (`resumecraft_memory.json`)
+- [ ] Multiple ATS resume layout themes (Classic, Modern, Compact)
+- [ ] Local `.pdf` and `.docx` drag-and-drop resume upload parser
+- [ ] Ollama integration for 100% offline local LLMs
+
+*Found this helpful for your job search? Give it a **Star** to help others discover it, or open an [Issue](https://github.com/YOUR_USERNAME/resumecraft-ai-agent/issues) to request a feature!*
+
+---
+
+## License
+Released under the **MIT License** — free for personal and commercial use.
