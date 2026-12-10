@@ -4,7 +4,6 @@
 
 **Free, local AI Resume Builder, ATS Evidence Auditor & Day-of Interview Battlecard Agent — exports directly to PDF, Microsoft Word (`.doc`), and Markdown with zero `pip install`.**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-brightgreen.svg)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20Only)-teal.svg)](#quick-start-under-60-seconds)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#quick-start-under-60-seconds)
@@ -17,14 +16,14 @@
 
 ## Why ResumeCraft AI?
 
-Most AI resume builders lock exports behind $29/month paywalls or hallucinate fake skills that fail during real interviews. **ResumeCraft AI** runs 100% locally in your browser with a strict **Zero-Hallucination Grounding Rule**:
+Most AI resume builders lock exports behind $29/month paywalls or hallucinate fake skills that fail during real interviews. **ResumeCraft AI** runs 100% locally in your browser with a **evidence-grounding approach** (AI output still requires review):
 
 | Feature | Paid AI Resume Builders | ResumeCraft AI |
 | :--- | :--- | :--- |
-| **Cost** | $19–$49/month | **100% Free & Open Source (MIT)** |
+| **Cost** | $19–$49/month | **Free to use; licensing confirmation pending** |
 | **Setup Friction** | Accounts, Docker, or `pip` errors | **Double-click launch (zero dependencies)** |
 | **Resume Exports** | Paywalled PDF/Word downloads | **1-Click ATS PDF, Word (`.doc`) & Markdown** |
-| **Privacy** | Stores resumes on third-party servers | **100% Local (`resumecraft_memory.json`)** |
+| **Privacy** | Stores resumes on third-party servers | **Local history; optional Gemini requests send input to the provider** |
 | **Offline Mode** | Unusable without payment | **Built-in Local ATS Scanner + 5-Sec Sample Demo** |
 | **Interview Prep** | Separate paid add-on | **Included Gap-Targeted Interview Battlecard** |
 
@@ -71,9 +70,12 @@ graph LR
 - [ ] Local `.pdf` and `.docx` drag-and-drop resume upload parser
 - [ ] Ollama integration for 100% offline local LLMs
 
-*Found this helpful for your job search? Give it a **Star** to help others discover it, or open an [Issue](https://github.com/YOUR_USERNAME/resumecraft-ai-agent/issues) to request a feature!*
+*Found this helpful for your job search? Give it a **Star** to help others discover it, or open an [Issue](https://github.com/y2a-git/resumecraft-ai-agent/issues) to request a feature!*
 
 ---
 
 ## License
-Released under the **MIT License** — free for personal and commercial use.
+The README previously declared MIT licensing; a license file is pending maintainer confirmation.
+
+## Privacy and limitations
+Offline keyword matching is a heuristic, not a validated ATS score. Live Gemini mode sends resume and job-description text to the configured provider; remove sensitive information first. Review generated claims and exports before submitting. Word export is `.doc`, not `.docx`.
