@@ -139,6 +139,28 @@ def call_gemini(prompt, api_key, model):
         return "".join(p.get("text", "") for p in parts).strip()
 
 
+def call_model(prompt, api_key, model):
+    """Use fixed provider endpoints; never accept an arbitrary URL from the browser."""
+    if model in ALLOWED_MODELS:
+        return call_gemini(prompt, api_key, model)
+    endpoints = {
+        "openai:gpt-4o-mini": ("https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+        "groq:openai/gpt-oss-120b": ("https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-120b"),
+        "ollama:llama3.2": ("http://127.0.0.1:11434/v1/chat/completions", "llama3.2"),
+    }
+    if model not in endpoints:
+        raise ValueError("Unsupported model")
+    url, model_id = endpoints[model]
+    headers = {"Content-Type": "application/json"}
+    if not model.startswith("ollama:"):
+        headers["Authorization"] = "Bearer " + api_key
+    payload = {"model": model_id, "messages": [{"role": "user", "content": prompt}], "stream": False}
+    request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    with urllib.request.urlopen(request, timeout=60) as response:
+        body = json.loads(response.read(2097152).decode("utf-8"))
+    return body["choices"][0]["message"]["content"].strip()
+
+
 def run_resumecraft_agent(
     full_name, contact_info, company, role_title, resume_text, jd_text, api_key, model
 ):
@@ -146,7 +168,7 @@ def run_resumecraft_agent(
     matched_str = ", ".join(scan["matched"][:12]) or "None detected"
     missing_str = ", ".join(scan["missing"][:10]) or "None detected"
 
-    if not api_key.strip():
+    if not api_key.strip() and not model.startswith("ollama:"):
         audit_text = (
             f"LOCAL KEYWORD MATCH (heuristic): {scan['score']}% ({len(scan['matched'])}/{scan['total_checked']} top JD terms matched)\n\n"
             f"Verified Matches Found in Your Resume:\n- {matched_str}\n\n"
@@ -190,7 +212,7 @@ def run_resumecraft_agent(
             "3) Critical Skill Gaps & Risks (top 3-5 gaps a recruiter will spot first)\n\n"
             f"RESUME:\n{resume_text}\n\nJOB DESCRIPTION:\n{jd_text}"
         )
-        audit_text = call_gemini(audit_prompt, api_key, model)
+        audit_text = call_model(audit_prompt, api_key, model)
 
         # Step 2: Honest Bullet Refiner
         rewrite_prompt = (
@@ -204,7 +226,7 @@ def run_resumecraft_agent(
             "- Why it works: ...\n\n"
             f"RESUME:\n{resume_text}\n\nJOB DESCRIPTION:\n{jd_text}"
         )
-        rewrites_text = call_gemini(rewrite_prompt, api_key, model)
+        rewrites_text = call_model(rewrite_prompt, api_key, model)
 
         # Step 3: Full Formatted ATS-Clean Tailored Resume
         builder_prompt = (
@@ -225,7 +247,7 @@ def run_resumecraft_agent(
             "- Degree or certification from the resume (or omit if none provided)\n\n"
             f"CANDIDATE RESUME:\n{resume_text}\n\nTARGET JOB DESCRIPTION:\n{jd_text}"
         )
-        tailored_resume_md = call_gemini(builder_prompt, api_key, model)
+        tailored_resume_md = call_model(builder_prompt, api_key, model)
 
         # Step 4: Day-of Interview Battlecard + Self-Review
         battlecard_prompt = (
@@ -239,7 +261,7 @@ def run_resumecraft_agent(
             "4) 3 Sharp Questions to Ask the Interviewer\n\n"
             f"RESUME:\n{resume_text}\n\nJOB DESCRIPTION:\n{jd_text}"
         )
-        battlecard_text = call_gemini(battlecard_prompt, api_key, model)
+        battlecard_text = call_model(battlecard_prompt, api_key, model)
         mode = f"Live AI Agent ({model})"
 
     entry = {
@@ -400,8 +422,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <input id="roleTitle" placeholder="e.g., Senior Data Engineer" />
         </div>
         <div>
-          <label for="model">Gemini Model (Live AI Mode)</label>
+          <label for="model">AI model (optional live mode)</label>
           <select id="model">
+            <option value="openai:gpt-4o-mini">OpenAI GPT-4o mini</option>
+            <option value="groq:openai/gpt-oss-120b">Groq GPT-OSS 120B</option>
+            <option value="ollama:llama3.2">Local Ollama llama3.2</option>
             <option value="gemini-2.5-flash">gemini-2.5-flash (Fast & Recommended)</option>
             <option value="gemini-2.5-pro">gemini-2.5-pro (Deepest Reasoning)</option>
             <option value="gemini-2.0-flash">gemini-2.0-flash</option>
@@ -420,7 +445,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <label for="apiKey">Gemini API Key (Optional &mdash; leave blank for instant Offline Local Engine; never saved to disk)</label>
+      <label for="apiKey">Selected provider API key (leave blank for keyword-only mode, except Ollama)</label>
       <input id="apiKey" type="password" placeholder="AIza... (Get a free key at aistudio.google.com)" />
 
       <div class="actions">
@@ -655,11 +680,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
       const btn = document.getElementById('runBtn');
       btn.disabled = true;
-      btn.textContent = apiKey
+      btn.textContent = (apiKey || model.startsWith("ollama:"))
         ? 'ResumeCraft AI Running (Audit → Rewrite → Build Resume → Battlecard)...'
         : 'Building Tailored Resume Locally...';
 
-      if (apiKey && !confirm("Live AI sends resume and job description text to Gemini. Continue?")) {
+      if ((apiKey || model.startsWith("ollama:")) && !confirm("Send resume and job description to the selected model provider? Ollama uses your local server. Continue?")) {
         btn.disabled = false;
         btn.textContent = "Build Tailored Resume & Battlecard";
         return;
@@ -858,7 +883,7 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
                 self._send_json(result)
             except urllib.error.HTTPError as e:
                 self._send_json(
-                    {"error": f"Gemini API error ({e.code}). Check your API key or try another model."},
+                    {"error": f"Model API error ({e.code}). Check your API key or try another model."},
                     400,
                 )
             except (ValueError, TypeError):
