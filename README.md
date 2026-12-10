@@ -86,3 +86,8 @@ Offline keyword matching is a heuristic, not a validated ATS score. Live Gemini 
 Development branch: local API host/origin validation, bounded JSON requests, explicit Gemini opt-in, atomic history writes and offline regression tests. History remains plaintext on disk; clear it when using a shared computer.
 
 Run regression tests with `python -m unittest discover -v` after installing any required dependencies. Test and release verification are pending.
+
+
+### Model integration checkpoint
+
+Added fixed-endpoint OpenAI, Groq and local Ollama model options alongside Gemini. Blank key uses keyword-only mode except when Ollama is selected; install and run Ollama with llama3.2 first. Live provider compatibility is not yet verified.
