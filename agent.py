@@ -446,6 +446,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <div class="grid-2">
         <div>
           <label for="resume">Your Current Resume (Plain Text)</label>
+          <label for="resumeFile">Import PDF or DOCX (optional)</label><input id="resumeFile" type="file" accept=".pdf,.docx" onchange="importResume(this)">
           <textarea id="resume" rows="8" placeholder="Paste your resume text here..."></textarea>
         </div>
         <div>
@@ -488,6 +489,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <div class="sub" style="margin:0; color:#e5e7eb;"><strong>ATS-Clean Resume Ready</strong> &mdash; Export directly with intact formatting:</div>
           <div class="actions">
             <button class="success" onclick="printResumeOnly()">Save Resume PDF</button>
+            <button onclick="downloadResumeWord(true)">Download PDF</button>
             <button onclick="downloadResumeWord()">Download Word (.docx)</button>
             <button class="secondary" onclick="downloadResumeMarkdown()">Download Markdown (.md)</button>
           </div>
@@ -742,16 +744,28 @@ HTML_PAGE = r"""<!DOCTYPE html>
       setTimeout(() => document.body.classList.remove('print-battlecard-only'), 500);
     }
 
-    async function downloadResumeWord() {
+    async function importResume(input) {
+      const file = input.files[0];
+      if (!file) return;
+      try {
+        const ext = file.name.split(".").pop().toLowerCase();
+        if (!["pdf","docx"].includes(ext) || file.size > 5242880) throw Error();
+        const response = await fetch("/api/import/" + ext, {method:"POST", headers:{"Content-Type":"application/octet-stream"}, body:file});
+        const data = await response.json();
+        if (!response.ok) throw Error(data.error);
+        document.getElementById("resume").value = data.text;
+      } catch (e) { alert(e.message || "Unable to import document"); } finally { input.value = ""; }
+    }
+    async function downloadResumeWord(pdf = false) {
       if (!currentEntry) return;
       try {
         const text = [currentEntry.full_name, currentEntry.role_title, currentEntry.contact_info, currentEntry.tailored_resume_md].join('\n');
-        const response = await fetch('/api/docx', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})});
+        const response = await fetch(pdf ? '/api/pdf' : '/api/docx', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})});
         if (!response.ok) throw new Error('Export failed');
         const url = URL.createObjectURL(await response.blob());
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'ResumeCraft-' + safeSlug(currentEntry) + '.docx';
+        link.download = 'ResumeCraft-' + safeSlug(currentEntry) + (pdf ? '.pdf' : '.docx');
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch (error) { alert('Unable to export Word document.'); }
@@ -864,6 +878,20 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
         if not self._trusted_request():
             self._send_json({"error": "Forbidden"}, 403)
             return
+        if self.path in ("/api/import/pdf", "/api/import/docx"):
+            try:
+                from documents import import_resume
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 5 * 1024 * 1024:
+                    raise ValueError()
+                if self.headers.get_content_type() != "application/octet-stream":
+                    raise ValueError()
+                self._send_json({"text": import_resume(self.rfile.read(length), self.path.rsplit("/", 1)[-1])})
+            except ImportError:
+                self._send_json({"error": "Install document dependencies using pip install -r requirements.txt"}, 503)
+            except Exception:
+                self._send_json({"error": "Unable to extract text from this document"}, 400)
+            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 <= length <= 262144:
@@ -873,22 +901,29 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self._send_json({"error": "Invalid request"}, 400)
             return
-        if self.path == "/api/docx":
+        if self.path in ("/api/docx", "/api/pdf"):
             try:
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError()
                 data = json.loads(raw)
                 if not isinstance(data, dict) or not isinstance(data.get("text"), str):
                     raise ValueError()
-                body = make_docx(data["text"])
+                pdf = self.path == "/api/pdf"
+                if pdf:
+                    from documents import export_pdf
+                    body = export_pdf(data["text"])
+                else:
+                    body = make_docx(data["text"])
                 self.send_response(200)
-                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                self.send_header("Content-Disposition", "attachment; filename=resume.docx")
+                self.send_header("Content-Type", "application/pdf" if pdf else "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                self.send_header("Content-Disposition", "attachment; filename=resume.pdf" if pdf else "attachment; filename=resume.docx")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            except (ValueError, TypeError):
+            except ImportError:
+                self._send_json({"error": "Install document dependencies first"}, 503)
+            except Exception:
                 self._send_json({"error": "Invalid document input"}, 400)
             return
         if self.path == "/api/run":
