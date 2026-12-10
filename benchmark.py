@@ -6,10 +6,10 @@ from unittest.mock import patch
 import agent
 
 
-def fake_model(prompt, key, model):
+def fake_model(prompt, key, model, **_kwargs):
     sleep(0.080)
-    if "Select up to" in prompt:
-        return '{"highlights":[1],"rewrites":[]}'
+    if "Select up to" in prompt or "Return only one JSON object" in prompt:
+        return '{"highlights":[1],"rewrites":[],"interview":"Sample interview guide"}'
     return "Sample model response"
 
 

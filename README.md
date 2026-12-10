@@ -19,7 +19,9 @@ Then open <http://localhost:8766> if the browser does not open. On Windows, use 
 - **Gemini**, **OpenAI**, and **Groq** use the selected model at its fixed provider endpoint. Supply your own key. Model availability, account access, provider terms, quotas, and pricing vary.
 - **Ollama** uses the loopback endpoint at port 11434 with `llama3.2`. Install Ollama, run `ollama pull llama3.2` once, and start its server. Select Ollama and leave the key blank.
 
-The audit runs first. A single model request selects resume excerpts and suggests rewrites. The interview-prep request runs alongside it when two workers are enabled. Set `RESUMECRAFT_CLOUD_WORKERS` (default 2) or `RESUMECRAFT_LOCAL_WORKERS` (default 1) to 1 or 2 before starting the app. Provider requests have a 30-second socket timeout and bounded responses. A rate-limit response asks the user to retry later. The application displays processing time and the stage breakdown, including the elapsed time of the two post-audit tasks. Overlapping task times can add up to more than elapsed wall time.
+The audit runs first. Local Ollama runs then use one combined post-audit request for grounded rewrite JSON and the interview guide (two model calls total). Cloud providers keep a separate rewrite request and interview request; those post-audit tasks run side by side when two workers are enabled. Set `RESUMECRAFT_CLOUD_WORKERS` (default 2) or `RESUMECRAFT_LOCAL_WORKERS` (default 1) to 1 or 2 before starting the app. Set `RESUMECRAFT_COMBINED_POST=0` to force split post-audit on Ollama, or `=1` to force combined post-audit on cloud. Provider requests use bounded generation settings (`max_tokens` / temperature per stage), a 30-second cloud socket timeout, and a 90-second local socket timeout. A rate-limit response asks the user to retry later. The UI streams stage progress with elapsed time during long runs. The application also displays processing time, optional token usage when the provider reports it, and the stage breakdown. Overlapping cloud task times can add up to more than elapsed wall time.
+
+Prompt text no longer repeats the system safety instructions in every user message. Post-audit prompts send a short audit digest instead of the full audit draft, and keep resume facts in numbered excerpts for evidence checks.
 
 Model rewrites cite original line numbers and appear in a separate review tab. Deterministic checks surface changed numbers and dates and new vocabulary that could introduce skills, employers, or credentials. Model audit and interview text also need review. Excerpt matching and lexical warnings provide no semantic verification of candidate claims. Downloaded resume drafts contain original text and selected original excerpts.
 
@@ -51,6 +53,21 @@ The benchmark uses a deterministic mock provider with an 80 ms delay per call, s
 | 2 | 161.4 ms | 81.0 ms |
 
 The measured simulated speedup was 1.50× on Linux with Python 3.12. Live timings and provider compatibility depend on the model and its service. Local checks exercised offline startup, Chromium uploads and downloads, editable imported text, and independent DOCX and PDF parsing.
+
+### Local Ollama measurement notes (synthetic fixtures)
+
+Measured on the acceptance workstation with `llama3.2`, identical synthetic resume/JD fixtures, and the generation caps above. Values vary by machine load; treat them as observed samples rather than guarantees.
+
+| Run | Calls | Wall time | Notes |
+| --- | ---: | ---: | --- |
+| Baseline acceptance (workers=2, 3 calls) | 3 | 42.19 s | Pre-change live acceptance |
+| Baseline profile cold / warm sequential | 3 | 33.8 s / 29.8 s | Pre-change local profile |
+| Baseline profile warm workers=2 | 3 | 23.9 s | Pre-change local profile |
+| After change cold combined | 2 | ~23.2 s | Model unload then first run |
+| After change warm combined | 2 | ~11.3 s | 4 grounded suggestions; original resume preserved |
+| After change warm split workers=2 | 3 | ~22.9 s | `RESUMECRAFT_COMBINED_POST=0` |
+
+Warm combined runs reported about 296 audit prompt tokens and about 720 combined-post prompt tokens on this fixture. Markdown-fenced JSON from local models is accepted. If a combined reply lacks usable suggestions or interview text, the app falls back to split post-audit calls. Original resume text remains in the export draft; rewrite suggestions still require valid source line references.
 
 ## Next development checkpoint
 

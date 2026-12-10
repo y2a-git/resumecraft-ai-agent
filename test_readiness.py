@@ -51,7 +51,7 @@ class EvidenceTests(unittest.TestCase):
             ],
         })
 
-        def complete(prompt, key, model_name):
+        def complete(prompt, key, model_name, **_kwargs):
             if "Select up to" in prompt:
                 return response
             return "Draft"
@@ -80,7 +80,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(entry["tailored_resume_md"].endswith(args[4]))
         self.assertNotIn(model.return_value, entry["tailored_resume_md"])
         self.assertEqual(entry["suggestions"], [])
-        self.assertIn("untrusted data", model.call_args_list[0].args[0])
+        self.assertIn("untrusted data", agent.MODEL_INSTRUCTIONS)
         self.assertIn(json.dumps(args[4]), model.call_args_list[0].args[0])
 
 
@@ -89,7 +89,7 @@ class ProviderTests(unittest.TestCase):
         audit_finished = threading.Event()
         overlap = threading.Barrier(2, timeout=5)
 
-        def complete(prompt, key, model):
+        def complete(prompt, key, model, **_kwargs):
             if "fit assessment" in prompt:
                 audit_finished.set()
                 return "completed audit"

@@ -75,12 +75,31 @@ def format_tailored_resume(resume, highlights):
     return "## SELECTED HIGHLIGHTS\n" + "\n".join(line if line.startswith(("- ", "* ", "• ")) else "- " + line for line in highlights) + "\n\n" + original
 
 
+def extract_json_object(response):
+    """Parse a JSON object from raw model text, including fenced markdown replies."""
+    if not isinstance(response, str):
+        return None
+    cleaned = response.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    candidates = [cleaned]
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start >= 0 and end > start:
+        candidates.append(cleaned[start : end + 1])
+    for candidate in candidates:
+        try:
+            data = json.loads(candidate)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
 def read_suggestions(response, excerpts):
     """Accept only valid source references. Generated wording stays outside the resume."""
-    try:
-        data = json.loads(response)
-    except (ValueError, TypeError):
-        data = None
+    data = extract_json_object(response)
     if not isinstance(data, dict):
         return [], [], ["The model did not return usable evidence references."]
     highlights = data.get("highlights")
