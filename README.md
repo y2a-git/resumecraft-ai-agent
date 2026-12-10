@@ -87,4 +87,4 @@ A license file is pending maintainer confirmation.
 
 ## Release baseline — v0.1.0 (local/offline)
 
-Founder approved and PR #1 merged on 2026-12-11. Independent acceptance verified local/offline functionality, privacy, exports and UI at `3f47e6c7`; 40 tests passed, one Windows POSIX-only skip, all 12 CI jobs passed. Warm median 12.744 s; cold fallback 45.604 s. Cloud-provider live compatibility is not verified. Release tag/publication pending.
+Founder approved and PR #1 merged on 2026-12-11. Independent acceptance verified local/offline functionality, privacy, exports and UI at `3f47e6c7`; 40 tests passed, one Windows POSIX-only skip, all 12 CI jobs passed. Warm median 12.744 s; cold fallback 45.604 s. Cloud-provider live compatibility is not verified. The [v0.1.0 local/offline release](https://github.com/y2a-git/resumecraft-ai-agent/releases/tag/v0.1.0) is published from commit `19d566265b06f93de6ab221d613462b02cf6c8c5`. All six post-merge regression jobs passed on that commit.
