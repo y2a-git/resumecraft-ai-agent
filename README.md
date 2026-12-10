@@ -79,3 +79,10 @@ The README previously declared MIT licensing; a license file is pending maintain
 
 ## Privacy and limitations
 Offline keyword matching is a heuristic, not a validated ATS score. Live Gemini mode sends resume and job-description text to the configured provider; remove sensitive information first. Review generated claims and exports before submitting. Word export is `.doc`, not `.docx`.
+
+
+## Development checkpoint
+
+Development branch: local API host/origin validation, bounded JSON requests, explicit Gemini opt-in, atomic history writes and offline regression tests. History remains plaintext on disk; clear it when using a shared computer.
+
+Run regression tests with `python -m unittest discover -v` after installing any required dependencies. Test and release verification are pending.
