@@ -43,7 +43,7 @@ def load_memory():
         try:
             with open(MEMORY_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data if isinstance(data, list) else []
+                return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
         except (json.JSONDecodeError, OSError):
             return []
     return []
@@ -53,8 +53,11 @@ def save_memory(entry):
     history = load_memory()
     history.insert(0, entry)
     history = history[:30]
-    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+    temporary = MEMORY_FILE + ".tmp"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(history, f, indent=2, ensure_ascii=False)
+    os.replace(temporary, MEMORY_FILE)
 
 
 def extract_keywords(text, top_n=24):
@@ -841,7 +844,7 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
                 if not isinstance(data, dict) or any(not isinstance(v, str) for v in data.values()) or not data.get("resume", "").strip() or not data.get("jd", "").strip():
                     self._send_json({"error": "Resume and job description are required as text"}, 400)
                     return
-                api_key = data.get("apiKey") or os.environ.get("GEMINI_API_KEY", "")
+                api_key = data.get("apiKey", "")
                 result = run_resumecraft_agent(
                     data.get("fullName", "Candidate Name"),
                     data.get("contactInfo", ""),
