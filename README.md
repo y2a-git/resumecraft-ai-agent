@@ -91,3 +91,8 @@ Run regression tests with `python -m unittest discover -v` after installing any 
 ### Model integration checkpoint
 
 Added fixed-endpoint OpenAI, Groq and local Ollama model options alongside Gemini. Blank key uses keyword-only mode except when Ollama is selected; install and run Ollama with llama3.2 first. Live provider compatibility is not yet verified.
+
+
+### Workspace checkpoint
+
+Added light/dark theme switching, system theme detection and keyboard focus indicators. Gemini remains the default model selection. Browser visual and accessibility verification is pending.
