@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import agent
+from evidence import read_suggestions
 
 RESUME = "Analyst | Original Co | 2021–2023\n- Automated Python reports for finance.\nBSc Statistics"
 JD = "Python reports and Kubernetes"
@@ -30,6 +31,15 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["Experience"][0]["text"], "Automated Python reports")
         self.assertEqual(evidence["Qualifications"][0]["text"], "BSc Statistics")
 
+
+    def test_language_keywords_and_reordered_dates(self):
+        self.assertEqual(agent.local_ats_scan("C++ and C#", "C")["missing"], ["c"])
+        self.assertEqual(agent.local_ats_scan("C++ and C#", "C++")["matched"], ["c++"])
+        _, items, _ = read_suggestions(
+            '{"rewrites":[{"line":1,"text":"Analyst | 2023–2019"}]}',
+            {1: "Analyst | 2019–2023"},
+        )
+        self.assertIn("Number/date sequence changed", items[0]["warnings"][0])
 
     @patch.object(agent, "call_model")
     def test_model_wording_stays_out_of_export(self, model):

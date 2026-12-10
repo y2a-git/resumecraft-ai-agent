@@ -5,7 +5,7 @@ import re
 
 
 def contains_term(text, term):
-    return re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.IGNORECASE) is not None
+    return re.search(r"(?<![\w+#])" + re.escape(term) + r"(?![\w+#])", text, re.IGNORECASE) is not None
 
 
 def source_excerpts(resume):
@@ -102,14 +102,17 @@ def read_suggestions(response, excerpts):
         source = excerpts[number]
         proposed = proposed.strip()[:500]
         # Compare with the quoted line, rather than allowing facts from another job.
-        numbers = r"(?<!\w)\d[\d,.]*(?:%|\+)?"
-        original_numbers = set(re.findall(numbers, source))
-        added_numbers = [token for token in dict.fromkeys(re.findall(numbers, proposed)) if token not in original_numbers]
+        numbers = r"(?<!\w)\d+(?:[,.]\d+)*(?:%|\+)?"
+        original_numbers = re.findall(numbers, source)
+        proposed_numbers = re.findall(numbers, proposed)
+        added_numbers = [token for token in dict.fromkeys(proposed_numbers) if token not in original_numbers]
         words = re.findall(r"[^\W_][\w+#.-]*", proposed, re.UNICODE)
         new_terms = list(dict.fromkeys(
             word for word in words if not word[0].isdigit() and not contains_term(source, word)
         ))
         flags = ["New or changed numbers/dates: " + ", ".join(added_numbers)] if added_numbers else []
+        if original_numbers != proposed_numbers and not added_numbers:
+            flags.append("Number/date sequence changed. Check the original values and their context.")
         if new_terms:
             flags.append("New wording may introduce skills, employers or credentials: " + ", ".join(new_terms))
         suggestions.append({"line": number, "source": source, "text": proposed, "warnings": flags})
