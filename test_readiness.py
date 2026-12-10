@@ -143,7 +143,8 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(self.request("/api/run", body)[0], 403)
         self.assertEqual(self.request("/api/run", body, {"Origin": "http://example.org"})[0], 403)
         self.assertEqual(self.request("/api/history", headers={"Host": "example.org"})[0], 403)
-        self.assertEqual(self.request("/api/run", b"x" * 262145)[0], 413)
+        # The server must reject the declared size before waiting for any body.
+        self.assertEqual(self.request("/api/run", b"", {"Content-Length": "262145"})[0], 413)
         self.assertEqual(self.request("/api/import/pdf", b"bad", {"Content-Type": "application/octet-stream"})[0], 400)
         model.assert_not_called()
         self.assertFalse(self.history.exists())
