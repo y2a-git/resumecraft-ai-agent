@@ -2,7 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
 import agent
+
 
 class OfflineTests(unittest.TestCase):
     def test_keyword_boundaries(self):
@@ -13,14 +15,19 @@ class OfflineTests(unittest.TestCase):
     def test_no_fabricated_summary(self):
         result = agent.build_offline_resume_md("Engineer", "Example", "SQL", {"matched": ["sql"]})
         self.assertNotIn("proven execution", result)
-        self.assertIn("actual experience", result)
+        self.assertEqual(result, "## ORIGINAL RESUME\nSQL")
 
     def test_offline_no_network(self):
-        with tempfile.TemporaryDirectory() as folder:
-            with patch.object(agent, "MEMORY_FILE", str(Path(folder) / "history.json")), patch.object(agent, "call_gemini") as call:
-                result = agent.run_resumecraft_agent("Test", "", "Example", "Engineer", "Python", "Python SQL", "", "gemini-2.5-flash", save_history=True)
-                call.assert_not_called()
-                self.assertEqual(len(result["history"]), 1)
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(agent, "MEMORY_FILE", str(Path(folder) / "history.json")),
+            patch.object(agent.MODEL_OPENER, "open") as network,
+        ):
+            result = agent.run_resumecraft_agent(
+                "Test", "", "Example", "Engineer", "Python", "Python SQL", "", "gemini-2.5-flash", save_history=True
+            )
+            network.assert_not_called()
+            self.assertEqual(len(result["history"]), 1)
 
     def test_history_off_by_default(self):
         with patch.object(agent, "save_memory") as save, patch.object(agent, "load_memory", return_value=[]):
@@ -37,8 +44,8 @@ class OfflineTests(unittest.TestCase):
 
     def test_docx_package(self):
         import io
-        import zipfile
         import xml.etree.ElementTree as ET
+        import zipfile
         with zipfile.ZipFile(io.BytesIO(agent.make_docx("A & B < C\nRésumé"))) as archive:
             self.assertIsNone(archive.testzip())
             for name in ("[Content_Types].xml", "_rels/.rels", "word/document.xml"):
@@ -48,7 +55,7 @@ class OfflineTests(unittest.TestCase):
             self.assertIn("Résumé", "".join(document.itertext()))
 
     def test_unknown_model_rejected(self):
-        with patch("agent.urllib.request.urlopen") as network:
+        with patch.object(agent.MODEL_OPENER, "open") as network:
             with self.assertRaises(ValueError):
                 agent.call_model("test", "dummy", "unknown:model")
             network.assert_not_called()
