@@ -303,6 +303,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
     h1 { margin: 0; font-size: 1.7rem; color: var(--accent); letter-spacing: -0.02em; }
     .sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
     .badge { background: #0369a1; color: #e0f2fe; padding: 5px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    :root[data-theme="light"] { --bg: #eef2f7; --card: #ffffff; --panel: #e5eaf2; --border: #cbd5e1; --text: #172033; --muted: #475569; --accent: #075985; --green: #047857; --amber: #92400e; --red: #b91c1c; }
+    :root[data-theme="light"] input, :root[data-theme="light"] select, :root[data-theme="light"] textarea, :root[data-theme="light"] pre, :root[data-theme="light"] .hist-item { background: #f8fafc; color: var(--text); }
+    :root[data-theme="light"] button:not(.secondary) { color: white; }
+    :root[data-theme="light"] .tab-btn:not(.active) { color: var(--muted); }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 18px; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
@@ -391,6 +396,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
   </style>
 </head>
 <body>
+  <div style="max-width:1120px;margin:0 auto 12px;text-align:right"><button class="secondary" id="themeToggle" type="button" aria-pressed="false">Light theme</button></div>
   <div class="container">
     <header>
       <div>
@@ -427,7 +433,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             <option value="openai:gpt-4o-mini">OpenAI GPT-4o mini</option>
             <option value="groq:openai/gpt-oss-120b">Groq GPT-OSS 120B</option>
             <option value="ollama:llama3.2">Local Ollama llama3.2</option>
-            <option value="gemini-2.5-flash">gemini-2.5-flash (Fast & Recommended)</option>
+            <option value="gemini-2.5-flash" selected>gemini-2.5-flash (Fast & Recommended)</option>
             <option value="gemini-2.5-pro">gemini-2.5-pro (Deepest Reasoning)</option>
             <option value="gemini-2.0-flash">gemini-2.0-flash</option>
           </select>
@@ -446,7 +452,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       </div>
 
       <label for="apiKey">Selected provider API key (leave blank for keyword-only mode, except Ollama)</label>
-      <input id="apiKey" type="password" placeholder="AIza... (Get a free key at aistudio.google.com)" />
+      <input id="apiKey" type="password" placeholder="API key for selected provider" />
 
       <div class="actions">
         <button id="runBtn" onclick="runAgent()">Build Tailored Resume &amp; Battlecard</button>
@@ -807,6 +813,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
       loadHistoryUI();
     }
 
+    const themeToggle = document.getElementById('themeToggle');
+    function setTheme(light) {
+      document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      themeToggle.textContent = light ? 'Dark theme' : 'Light theme';
+      themeToggle.setAttribute('aria-pressed', String(light));
+    }
+    setTheme(window.matchMedia('(prefers-color-scheme: light)').matches);
+    themeToggle.addEventListener('click', () => setTheme(document.documentElement.dataset.theme !== 'light'));
     loadHistoryUI();
   </script>
 </body>
