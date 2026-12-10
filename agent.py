@@ -1,4 +1,7 @@
 import datetime
+import io
+import zipfile
+from xml.sax.saxutils import escape
 import json
 import os
 import re
@@ -485,7 +488,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <div class="sub" style="margin:0; color:#e5e7eb;"><strong>ATS-Clean Resume Ready</strong> &mdash; Export directly with intact formatting:</div>
           <div class="actions">
             <button class="success" onclick="printResumeOnly()">Save Resume PDF</button>
-            <button onclick="downloadResumeWord()">Download Word (.doc)</button>
+            <button onclick="downloadResumeWord()">Download Word (.docx)</button>
             <button class="secondary" onclick="downloadResumeMarkdown()">Download Markdown (.md)</button>
           </div>
         </div>
@@ -739,37 +742,19 @@ HTML_PAGE = r"""<!DOCTYPE html>
       setTimeout(() => document.body.classList.remove('print-battlecard-only'), 500);
     }
 
-    function downloadResumeWord() {
+    async function downloadResumeWord() {
       if (!currentEntry) return;
-      const inner = buildResumeInnerHtml(currentEntry);
-      const wordHtml = `
-        <html xmlns:o="urn:schemas-microsoft-com:office:office"
-              xmlns:w="urn:schemas-microsoft-com:office:word"
-              xmlns="http://www.w3.org/TR/REC-html40">
-        <head>
-          <meta charset="utf-8" />
-          <title>${escapeHtml(currentEntry.full_name)} - Resume</title>
-          <style>
-            body { font-family: Calibri, Arial, sans-serif; color: #111827; line-height: 1.42; margin: 24px; }
-            .res-header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
-            .res-name { font-size: 20pt; font-weight: bold; color: #0f172a; }
-            .res-headline { font-size: 11.5pt; font-weight: bold; color: #0369a1; margin-top: 2px; }
-            .res-contact { font-size: 9.5pt; color: #374151; margin-top: 4px; }
-            .res-sec-title { font-size: 11pt; font-weight: bold; color: #0f172a; text-transform: uppercase; border-bottom: 1px solid #cbd5e1; margin-top: 14px; margin-bottom: 6px; padding-bottom: 2px; }
-            .res-role { font-size: 10.5pt; font-weight: bold; color: #1e293b; margin-top: 8px; margin-bottom: 3px; }
-            p { font-size: 10pt; margin: 3px 0 6px 0; }
-            ul { margin: 4px 0 8px 18px; }
-            li { font-size: 10pt; margin-bottom: 4px; }
-          </style>
-        </head>
-        <body>${inner}</body>
-        </html>
-      `;
-      const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `ResumeCraft-${safeSlug(currentEntry)}.doc`;
-      a.click();
+      try {
+        const text = [currentEntry.full_name, currentEntry.role_title, currentEntry.contact_info, currentEntry.tailored_resume_md].join('\n');
+        const response = await fetch('/api/docx', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})});
+        if (!response.ok) throw new Error('Export failed');
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'ResumeCraft-' + safeSlug(currentEntry) + '.docx';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (error) { alert('Unable to export Word document.'); }
     }
 
     function downloadResumeMarkdown() {
@@ -828,6 +813,20 @@ HTML_PAGE = r"""<!DOCTYPE html>
 """
 
 
+def make_docx(text):
+    """Build a minimal genuine Office Open XML document without dependencies."""
+    paragraphs = []
+    for line in text.splitlines():
+        clean = "".join(c for c in line if ord(c) >= 32 and not 0xD800 <= ord(c) <= 0xDFFF and ord(c) not in (0xFFFE, 0xFFFF))
+        paragraphs.append('<w:p><w:r><w:t xml:space="preserve">' + escape(clean) + '</w:t></w:r></w:p>')
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        archive.writestr("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        archive.writestr("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + "".join(paragraphs) + '<w:sectPr/></w:body></w:document>')
+    return buffer.getvalue()
+
+
 class ResumeCraftHandler(BaseHTTPRequestHandler):
     def _send_json(self, payload, status=200):
         body = json.dumps(payload).encode("utf-8")
@@ -873,6 +872,24 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
             raw = self.rfile.read(length).decode("utf-8") if length else "{}"
         except (ValueError, UnicodeError):
             self._send_json({"error": "Invalid request"}, 400)
+            return
+        if self.path == "/api/docx":
+            try:
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError()
+                data = json.loads(raw)
+                if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+                    raise ValueError()
+                body = make_docx(data["text"])
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                self.send_header("Content-Disposition", "attachment; filename=resume.docx")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (ValueError, TypeError):
+                self._send_json({"error": "Invalid document input"}, 400)
             return
         if self.path == "/api/run":
             try:
