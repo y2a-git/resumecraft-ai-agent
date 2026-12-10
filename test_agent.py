@@ -18,9 +18,15 @@ class OfflineTests(unittest.TestCase):
     def test_offline_no_network(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(agent, "MEMORY_FILE", str(Path(folder) / "history.json")), patch.object(agent, "call_gemini") as call:
-                result = agent.run_resumecraft_agent("Test", "", "Example", "Engineer", "Python", "Python SQL", "", "gemini-2.5-flash")
+                result = agent.run_resumecraft_agent("Test", "", "Example", "Engineer", "Python", "Python SQL", "", "gemini-2.5-flash", save_history=True)
                 call.assert_not_called()
                 self.assertEqual(len(result["history"]), 1)
+
+    def test_history_off_by_default(self):
+        with patch.object(agent, "save_memory") as save, patch.object(agent, "load_memory", return_value=[]):
+            result = agent.run_resumecraft_agent("Test", "", "Example", "Engineer", "Python", "Python SQL", "", "gemini-2.5-flash")
+            save.assert_not_called()
+            self.assertEqual(result["history"], [])
 
     def test_invalid_history(self):
         with tempfile.TemporaryDirectory() as folder:
