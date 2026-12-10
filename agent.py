@@ -48,6 +48,31 @@ GENERATION_LIMITS = {
     "combined_post": {"max_tokens": 1400, "temperature": 0.15},
 }
 AUDIT_DIGEST_CHARS = 700
+TIMING_COUNT_KEYS = frozenset({"post_audit_calls"})
+
+
+def format_timing_stages(timings):
+    """Format stage metrics with units only on durations."""
+    lines = []
+    for stage, value in (timings or {}).items():
+        label = stage.replace("_", " ")
+        if isinstance(value, bool):
+            lines.append(f"{label}: {value}")
+        elif stage in TIMING_COUNT_KEYS or str(stage).endswith("_calls"):
+            lines.append(f"{label}: {value}")
+        elif isinstance(value, (int, float)):
+            lines.append(f"{label}: {float(value):.2f} s")
+        else:
+            lines.append(f"{label}: {value}")
+    return lines
+
+
+def normalize_progress_label(message):
+    """Strip trailing ellipses so the UI can append a single ellipsis once."""
+    text = str(message or "Working").rstrip()
+    while text.endswith("...") or text.endswith("…"):
+        text = text[:-3].rstrip() if text.endswith("...") else text[:-1].rstrip()
+    return text or "Working"
 
 
 class ModelConsentRequired(PermissionError):
@@ -407,9 +432,10 @@ def build_combined_post_prompt(company, role_title, matched, missing, excerpts, 
         f"{ADVICE_RULE} Return one raw JSON object only (no markdown fences) with highlights, rewrites, "
         "and interview text. Select up to three existing resume line numbers for highlights. Suggest up "
         "to four rewrites, each referring to one original line. Keep all original facts and avoid adding "
-        "achievements, numbers, employers, certifications, dates, or skills. Put a 120-200 word interview "
-        "preparation guide in the interview string covering pitch, gap/STAR questions, and interviewer "
-        "questions using matching excerpts only; treat the audit digest as unverified. "
+        "achievements, numbers, employers, certifications, dates, or skills. Always include a non-empty "
+        "interview string of 120-200 words covering pitch, gap/STAR questions, and interviewer questions "
+        "using matching excerpts only; treat the audit digest as unverified. Do not invent employers, "
+        "tools, metrics, or methods absent from the excerpts. "
         'Schema: {"highlights":[1],"rewrites":[{"line":1,"text":"suggested wording"}],'
         '"interview":"pitch, gap questions, STAR prompts, interviewer questions"}.\n'
         + json.dumps(payload, ensure_ascii=True)
@@ -424,6 +450,26 @@ def read_interview_field(response):
         return ""
     interview = data.get("interview")
     return interview.strip()[:8000] if isinstance(interview, str) else ""
+
+
+def keyword_battlecard(role_title, company, matched, missing):
+    """Deterministic interview prompts from keyword evidence only — no invented claims."""
+    matched_str = ", ".join(matched[:12]) or "None detected"
+    missing_str = ", ".join(missing[:10]) or "None detected"
+    return (
+        f"DAY-OF INTERVIEW BATTLECARD — {role_title} at {company}\n\n"
+        "1. Likely Deep-Dive Questions Based on Your Resume Gaps:\n"
+        f"   - Walk me through a real challenge involving {missing[0] if missing else 'your core stack'}.\n"
+        f"   - How does your work with {matched[0] if matched else 'recent projects'} scale at our level?\n"
+        "   - Describe a high-stakes production issue or architectural trade-off you owned end-to-end.\n\n"
+        "2. 30-Second Positioning Pitch:\n"
+        f"   Describe your actual experience with {matched_str}, connecting it directly to {company}'s goals for this {role_title} role.\n\n"
+        "3. Smart Questions to Ask the Interviewer:\n"
+        f"   - What separates a solid {role_title} from an exceptional one in the first 90 days?\n"
+        "   - What is the #1 technical or business bottleneck the team wants solved this quarter?\n\n"
+        f"Matched terms to rehearse: {matched_str}\n"
+        f"Gap terms to discuss honestly: {missing_str}"
+    )
 
 
 def run_resumecraft_agent(
@@ -469,18 +515,7 @@ def run_resumecraft_agent(
             "- Replace passive openers ('Worked on...', 'Responsible for...') with ownership verbs ('Architected...', 'Automated...', 'Reduced...')."
         )
         tailored_resume_md = format_tailored_resume(resume_text, select_highlights(excerpts, scan["matched"]))
-        battlecard_text = (
-            f"DAY-OF INTERVIEW BATTLECARD — {role_title} at {company}\n\n"
-            "1. Likely Deep-Dive Questions Based on Your Resume Gaps:\n"
-            f"   - Walk me through a real challenge involving {scan['missing'][0] if scan['missing'] else 'your core stack'}.\n"
-            f"   - How does your work with {scan['matched'][0] if scan['matched'] else 'recent projects'} scale at our level?\n"
-            "   - Describe a high-stakes production issue or architectural trade-off you owned end-to-end.\n\n"
-            "2. 30-Second Positioning Pitch:\n"
-            f"   Describe your actual experience with {matched_str}, connecting it directly to {company}'s goals for this {role_title} role.\n\n"
-            "3. Smart Questions to Ask the Interviewer:\n"
-            f"   - What separates a solid {role_title} from an exceptional one in the first 90 days?\n"
-            "   - What is the #1 technical or business bottleneck the team wants solved this quarter?"
-        )
+        battlecard_text = keyword_battlecard(role_title, company, scan["matched"], scan["missing"])
         mode = "Offline keyword mode"
         timings["offline_guidance"] = perf_counter() - offline_started
     else:
@@ -520,30 +555,50 @@ def run_resumecraft_agent(
             raw_combined, timings["model_post_audit"] = timed_model(combined_prompt, "combined_post")
             preferred, suggestions, warnings = read_suggestions(raw_combined, excerpts)
             battlecard_text = read_interview_field(raw_combined)
-            # Preserve quality: if the combined reply is unusable, fall back to split calls.
-            if not suggestions or not battlecard_text:
-                progress("post_audit_fallback", "Refining with separate rewrite and interview requests…")
-                suggestion_prompt = build_tailoring_prompt(
-                    company, role_title, scan["matched"], scan["missing"], excerpts, audit_digest
-                )
-                battlecard_prompt = build_interview_prompt(
-                    company, role_title, scan["matched"], scan["missing"], evidence, audit_digest
-                )
+            # Selective fallback: only re-request the missing half. Validation stays strict.
+            need_suggestions = not suggestions
+            need_interview = not battlecard_text
+            if need_suggestions or need_interview:
+                progress("post_audit_fallback", "Refining incomplete combined model output…")
                 fallback_started = perf_counter()
-                with ThreadPoolExecutor(max_workers=limit) as pool:
-                    (raw_suggestions, timings["model_tailoring"]), (battlecard_text, timings["model_interview"]) = (
-                        pool.map(
-                            lambda item: timed_model(item[0], item[1]),
-                            (
-                                (suggestion_prompt, "tailoring"),
-                                (battlecard_prompt, "interview"),
-                            ),
-                        )
+                extra_calls = 0
+                if need_suggestions and need_interview:
+                    suggestion_prompt = build_tailoring_prompt(
+                        company, role_title, scan["matched"], scan["missing"], excerpts, audit_digest
                     )
-                preferred, suggestions, warnings = read_suggestions(raw_suggestions, excerpts)
+                    battlecard_prompt = build_interview_prompt(
+                        company, role_title, scan["matched"], scan["missing"], evidence, audit_digest
+                    )
+                    with ThreadPoolExecutor(max_workers=limit) as pool:
+                        (raw_suggestions, timings["model_tailoring"]), (battlecard_text, timings["model_interview"]) = (
+                            pool.map(
+                                lambda item: timed_model(item[0], item[1]),
+                                (
+                                    (suggestion_prompt, "tailoring"),
+                                    (battlecard_prompt, "interview"),
+                                ),
+                            )
+                        )
+                    preferred, suggestions, warnings = read_suggestions(raw_suggestions, excerpts)
+                    extra_calls = 2
+                elif need_suggestions:
+                    suggestion_prompt = build_tailoring_prompt(
+                        company, role_title, scan["matched"], scan["missing"], excerpts, audit_digest
+                    )
+                    raw_suggestions, timings["model_tailoring"] = timed_model(suggestion_prompt, "tailoring")
+                    preferred, suggestions, warnings = read_suggestions(raw_suggestions, excerpts)
+                    timings["model_interview"] = 0.0
+                    extra_calls = 1
+                else:
+                    battlecard_prompt = build_interview_prompt(
+                        company, role_title, scan["matched"], scan["missing"], evidence, audit_digest
+                    )
+                    battlecard_text, timings["model_interview"] = timed_model(battlecard_prompt, "interview")
+                    timings["model_tailoring"] = timings["model_post_audit"]
+                    extra_calls = 1
                 timings["model_post_audit"] = timings["model_post_audit"] + (perf_counter() - fallback_started)
                 timings["after_audit_wall"] = perf_counter() - parallel_started
-                timings["post_audit_calls"] = 3
+                timings["post_audit_calls"] = 1 + extra_calls
                 timings["combined_post_fallback"] = True
             else:
                 timings["model_tailoring"] = timings["model_post_audit"]
@@ -575,6 +630,12 @@ def run_resumecraft_agent(
             timings["after_audit_wall"] = perf_counter() - parallel_started
             timings["post_audit_calls"] = 2
             preferred, suggestions, warnings = read_suggestions(raw_suggestions, excerpts)
+        if not isinstance(battlecard_text, str) or not battlecard_text.strip():
+            battlecard_text = keyword_battlecard(role_title, company, scan["matched"], scan["missing"])
+            warnings = [
+                *warnings,
+                "Interview guide used keyword-grounded fallback after the model omitted usable interview text.",
+            ]
         tailored_resume_md = format_tailored_resume(resume_text, select_highlights(excerpts, scan["matched"], preferred))
         rewrites_text = "Review proposed wording against the cited original line before using it."
         if not suggestions:
@@ -631,7 +692,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     :root {
       --bg: #0b1120; --card: #111827; --panel: #1f2937; --border: #374151;
       --accent: #38bdf8; --green: #34d399; --amber: #fbbf24; --red: #f87171;
-      --text: #f3f4f6; --muted: #9ca3af;
+      --text: #f3f4f6; --muted: #9ca3af; --on-panel: #f3f4f6;
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
@@ -640,7 +701,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     h1 { margin: 0; font-size: 1.7rem; color: var(--accent); letter-spacing: -0.02em; }
     .sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
     .badge { background: #0369a1; color: #e0f2fe; padding: 5px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
-    :root[data-theme="light"] { --bg: #eef2f7; --card: #ffffff; --panel: #e5eaf2; --border: #cbd5e1; --text: #172033; --muted: #475569; --accent: #075985; --green: #047857; --amber: #92400e; --red: #b91c1c; }
+    :root[data-theme="light"] { --bg: #eef2f7; --card: #ffffff; --panel: #e5eaf2; --border: #cbd5e1; --text: #172033; --muted: #475569; --on-panel: #172033; --accent: #075985; --green: #047857; --amber: #92400e; --red: #b91c1c; }
     :root[data-theme="light"] input, :root[data-theme="light"] select, :root[data-theme="light"] textarea, :root[data-theme="light"] pre, :root[data-theme="light"] .hist-item { background: #f8fafc; color: var(--text); }
     :root[data-theme="light"] button:not(.secondary) { color: white; }
     :root[data-theme="light"] .tab-btn:not(.active) { color: var(--muted); }
@@ -694,6 +755,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
       display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;
       background: var(--panel); padding: 12px 14px; border-radius: 8px; margin-bottom: 14px;
     }
+    .export-bar-title {
+      margin: 0;
+      color: var(--on-panel);
+      font-size: 0.9rem;
+    }
+    .export-bar-title strong { color: inherit; font-weight: 700; }
     #resumeSheet {
       background: #ffffff; color: #111827; padding: 38px 44px; border-radius: 8px;
       box-shadow: 0 10px 30px rgba(0,0,0,0.35); max-width: 840px; margin: 0 auto;
@@ -827,7 +894,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <!-- TAB 1: FORMATTED RESUME BUILDER -->
       <div id="tab-resume" class="tab-pane active">
         <div class="export-bar">
-          <div class="sub" style="margin:0; color:#e5e7eb;"><strong>Resume draft</strong></div>
+          <div class="export-bar-title"><strong>Resume draft</strong></div>
           <div class="actions">
             <button class="success" onclick="printResumeOnly()">Save Resume PDF</button>
             <button onclick="downloadResumeWord(true)">Download PDF</button>
@@ -872,7 +939,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <!-- TAB 4: INTERVIEW BATTLECARD -->
       <div id="tab-battlecard" class="tab-pane">
         <div class="export-bar">
-          <div class="sub" style="margin:0; color:#e5e7eb;"><strong>Day-of Interview Cheat Sheet</strong></div>
+          <div class="export-bar-title"><strong>Day-of Interview Cheat Sheet</strong></div>
           <div class="actions">
             <button class="secondary" onclick="printBattlecardOnly()">Print / Save Battlecard PDF</button>
             <button class="secondary" onclick="downloadFullKitMarkdown()">Export Full Kit (.md)</button>
@@ -979,10 +1046,14 @@ HTML_PAGE = r"""<!DOCTYPE html>
       if (entry.timings) {
         const meta = document.getElementById('outMeta');
         meta.textContent += ` • ${Number(entry.timings.total || 0).toFixed(2)} s`;
-        const stages = Object.entries(entry.timings).map(([stage, value]) =>
-          typeof value === 'number'
-            ? `${stage.replaceAll('_', ' ')}: ${value.toFixed(2)} s`
-            : `${stage.replaceAll('_', ' ')}: ${value}`);
+        const countKeys = new Set(['post_audit_calls']);
+        const stages = Object.entries(entry.timings).map(([stage, value]) => {
+          const label = stage.replaceAll('_', ' ');
+          if (typeof value === 'boolean') return `${label}: ${value}`;
+          if (countKeys.has(stage) || stage.endsWith('_calls')) return `${label}: ${value}`;
+          if (typeof value === 'number') return `${label}: ${value.toFixed(2)} s`;
+          return `${label}: ${value}`;
+        });
         if (entry.token_usage && Object.keys(entry.token_usage).length) {
           stages.push('token usage: ' + JSON.stringify(entry.token_usage));
         }
@@ -1063,6 +1134,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
       panel.textContent = message || '';
     }
 
+    function normalizeProgressLabel(message) {
+      let text = String(message || 'Working').trimEnd();
+      while (text.endsWith('...') || text.endsWith('…')) {
+        text = text.endsWith('...') ? text.slice(0, -3).trimEnd() : text.slice(0, -1).trimEnd();
+      }
+      return text || 'Working';
+    }
+
+    function formatRunProgress(stage, elapsed) {
+      return `${normalizeProgressLabel(stage)}… ${elapsed}s elapsed`;
+    }
+
     async function runAgent() {
       const fullName = document.getElementById('fullName').value.trim() || 'Candidate Name';
       const contactInfo = document.getElementById('contactInfo').value.trim();
@@ -1093,10 +1176,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
       const timer = setInterval(() => {
         const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
         const current = document.getElementById('runProgress').dataset.stage || (usesModel ? 'Working with the model' : 'Building offline draft');
-        setRunProgress(`${current}… ${elapsed}s elapsed`);
+        setRunProgress(formatRunProgress(current, elapsed));
       }, 250);
       document.getElementById('runProgress').dataset.stage = usesModel ? 'Starting fit assessment' : 'Building offline draft';
-      setRunProgress(document.getElementById('runProgress').dataset.stage + '… 0.0s elapsed');
+      setRunProgress(formatRunProgress(document.getElementById('runProgress').dataset.stage, '0.0'));
       try {
         const res = await fetch('/api/run', {
           method: 'POST',
@@ -1120,7 +1203,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
               if (!line.trim()) continue;
               const event = JSON.parse(line);
               if (event.type === 'progress') {
-                document.getElementById('runProgress').dataset.stage = event.message || event.stage || 'Working';
+                document.getElementById('runProgress').dataset.stage = normalizeProgressLabel(event.message || event.stage || 'Working');
               } else if (event.type === 'result') {
                 data = event.payload;
               } else if (event.type === 'error') {

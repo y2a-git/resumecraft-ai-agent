@@ -19,11 +19,11 @@ Then open <http://localhost:8766> if the browser does not open. On Windows, use 
 - **Gemini**, **OpenAI**, and **Groq** use the selected model at its fixed provider endpoint. Supply your own key. Model availability, account access, provider terms, quotas, and pricing vary.
 - **Ollama** uses the loopback endpoint at port 11434 with `llama3.2`. Install Ollama, run `ollama pull llama3.2` once, and start its server. Select Ollama and leave the key blank.
 
-The audit runs first. Local Ollama runs then use one combined post-audit request for grounded rewrite JSON and the interview guide (two model calls total). Cloud providers keep a separate rewrite request and interview request; those post-audit tasks run side by side when two workers are enabled. Set `RESUMECRAFT_CLOUD_WORKERS` (default 2) or `RESUMECRAFT_LOCAL_WORKERS` (default 1) to 1 or 2 before starting the app. Set `RESUMECRAFT_COMBINED_POST=0` to force split post-audit on Ollama, or `=1` to force combined post-audit on cloud. Provider requests use bounded generation settings (`max_tokens` / temperature per stage), a 30-second cloud socket timeout, and a 90-second local socket timeout. A rate-limit response asks the user to retry later. The UI streams stage progress with elapsed time during long runs. The application also displays processing time, optional token usage when the provider reports it, and the stage breakdown. Overlapping cloud task times can add up to more than elapsed wall time.
+The audit runs first. Local Ollama runs then use one combined post-audit request for grounded rewrite JSON and the interview guide (two model calls total). Cloud providers keep a separate rewrite request and interview request; those post-audit tasks run side by side when two workers are enabled. Set `RESUMECRAFT_CLOUD_WORKERS` (default 2) or `RESUMECRAFT_LOCAL_WORKERS` (default 1) to 1 or 2 before starting the app. Set `RESUMECRAFT_COMBINED_POST=0` to force split post-audit on Ollama, or `=1` to force combined post-audit on cloud. Provider requests use bounded generation settings (`max_tokens` / temperature per stage), a 30-second cloud socket timeout, and a 90-second local socket timeout. A rate-limit response asks the user to retry later. The UI streams stage progress with elapsed time during long runs and normalizes progress labels so only one ellipsis appears before the timer. The application also displays processing time, optional token usage when the provider reports it, and the stage breakdown. Duration stages show seconds; integer counters such as `post_audit_calls` stay unitless. Overlapping cloud task times can add up to more than elapsed wall time.
 
-Prompt text no longer repeats the system safety instructions in every user message. Post-audit prompts send a short audit digest instead of the full audit draft, and keep resume facts in numbered excerpts for evidence checks.
+Prompt text no longer repeats the system safety instructions in every user message. Post-audit prompts send a short audit digest instead of the full audit draft, and keep resume facts in numbered excerpts for evidence checks. Export-bar headings use the theme-aware `--on-panel` token so light and dark themes keep readable contrast.
 
-Model rewrites cite original line numbers and appear in a separate review tab. Deterministic checks surface changed numbers and dates and new vocabulary that could introduce skills, employers, or credentials. Model audit and interview text also need review. Excerpt matching and lexical warnings provide no semantic verification of candidate claims. Downloaded resume drafts contain original text and selected original excerpts.
+Model rewrites cite original line numbers and appear in a separate review tab. Deterministic checks surface changed numbers and dates and new vocabulary that could introduce skills, employers, or credentials. Model audit and interview text also need review. Excerpt matching and lexical warnings provide no semantic verification of candidate claims. Downloaded resume drafts contain original text and selected original excerpts. If a combined local reply omits only one of suggestions or interview text, only that half is re-requested; fully unusable combined JSON still falls back to split calls. When interview text remains unavailable after model attempts, a keyword-grounded battlecard is substituted without inventing employers, tools, or metrics.
 
 ## Documents
 
@@ -66,12 +66,20 @@ Measured on the acceptance workstation with `llama3.2`, identical synthetic resu
 | After change cold combined | 2 | ~23.2 s | Model unload then first run |
 | After change warm combined | 2 | ~11.3 s | 4 grounded suggestions; original resume preserved |
 | After change warm split workers=2 | 3 | ~22.9 s | `RESUMECRAFT_COMBINED_POST=0` |
+| RC-PR-02 cold combined | 2 | 22.97 s | No fallback; 4 suggestions; original preserved |
+| RC-PR-02 warm combined (5 runs) | 2 | min 10.28 / median 11.29 / max 13.75 s | 0/5 fallbacks; original preserved |
 
-Warm combined runs reported about 296 audit prompt tokens and about 720 combined-post prompt tokens on this fixture. Markdown-fenced JSON from local models is accepted. If a combined reply lacks usable suggestions or interview text, the app falls back to split post-audit calls. Original resume text remains in the export draft; rewrite suggestions still require valid source line references.
+Warm combined runs reported about 296 audit prompt tokens and about 720 combined-post prompt tokens on this fixture. Markdown-fenced JSON from local models is accepted. Independent acceptance on `f0a86b7` observed a median warm wall near 14.3 s, with one natural fallback when the local 3B model omitted a usable combined half. RC-PR-02 selective fallback only re-requests the missing half. Export-bar headings meet WCAG AA contrast in light and dark themes (measured ≈13.5:1). Original resume text remains in the export draft; rewrite suggestions still require valid source line references.
+
+### Known limitations
+
+- Live Gemini, OpenAI, and Groq smoke tests still require operator-supplied credentials and are not claimed here.
+- Small local models can paraphrase weakly or raise lexical warnings; they do not authorize resume fabrication.
+- POSIX history permission hardening is covered in CI on Linux/macOS and skipped on Windows.
 
 ## Next development checkpoint
 
-Test representative resumes and job descriptions with candidate reviewers. Measure provider reliability and output quality on consented fixtures. Extend PDF glyph and document-layout coverage.
+Run consented cloud provider smoke tests when credentials are available. Broaden candidate review of grounded rewrite quality on 3B local models and continue PDF glyph or layout coverage.
 
 ## License
 
