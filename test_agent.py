@@ -29,5 +29,23 @@ class OfflineTests(unittest.TestCase):
             with patch.object(agent, "MEMORY_FILE", str(path)):
                 self.assertEqual(agent.load_memory(), [])
 
+    def test_docx_package(self):
+        import io
+        import zipfile
+        import xml.etree.ElementTree as ET
+        with zipfile.ZipFile(io.BytesIO(agent.make_docx("A & B < C\nRésumé"))) as archive:
+            self.assertIsNone(archive.testzip())
+            for name in ("[Content_Types].xml", "_rels/.rels", "word/document.xml"):
+                ET.fromstring(archive.read(name))
+            document = ET.fromstring(archive.read("word/document.xml"))
+            self.assertIn("A & B < C", "".join(document.itertext()))
+            self.assertIn("Résumé", "".join(document.itertext()))
+
+    def test_unknown_model_rejected(self):
+        with patch("agent.urllib.request.urlopen") as network:
+            with self.assertRaises(ValueError):
+                agent.call_model("test", "dummy", "unknown:model")
+            network.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
