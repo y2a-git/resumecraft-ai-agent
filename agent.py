@@ -6,6 +6,8 @@ import json
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 import urllib.error
 import urllib.request
 import webbrowser
@@ -165,7 +167,7 @@ def call_model(prompt, api_key, model):
 
 
 def run_resumecraft_agent(
-    full_name, contact_info, company, role_title, resume_text, jd_text, api_key, model
+    full_name, contact_info, company, role_title, resume_text, jd_text, api_key, model, save_history=False
 ):
     scan = local_ats_scan(resume_text, jd_text)
     matched_str = ", ".join(scan["matched"][:12]) or "None detected"
@@ -229,7 +231,6 @@ def run_resumecraft_agent(
             "- Why it works: ...\n\n"
             f"RESUME:\n{resume_text}\n\nJOB DESCRIPTION:\n{jd_text}"
         )
-        rewrites_text = call_model(rewrite_prompt, api_key, model)
 
         # Step 3: Full Formatted ATS-Clean Tailored Resume
         builder_prompt = (
@@ -250,7 +251,6 @@ def run_resumecraft_agent(
             "- Degree or certification from the resume (or omit if none provided)\n\n"
             f"CANDIDATE RESUME:\n{resume_text}\n\nTARGET JOB DESCRIPTION:\n{jd_text}"
         )
-        tailored_resume_md = call_model(builder_prompt, api_key, model)
 
         # Step 4: Day-of Interview Battlecard + Self-Review
         battlecard_prompt = (
@@ -264,11 +264,12 @@ def run_resumecraft_agent(
             "4) 3 Sharp Questions to Ask the Interviewer\n\n"
             f"RESUME:\n{resume_text}\n\nJOB DESCRIPTION:\n{jd_text}"
         )
-        battlecard_text = call_model(battlecard_prompt, api_key, model)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rewrites_text, tailored_resume_md, battlecard_text = pool.map(lambda prompt: call_model(prompt, api_key, model), (rewrite_prompt, builder_prompt, battlecard_prompt))
         mode = f"Live AI Agent ({model})"
 
     entry = {
-        "id": datetime.datetime.now().strftime("%Y%m%d%H%M%S"),
+        "id": uuid4().hex,
         "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "full_name": full_name,
         "contact_info": contact_info,
@@ -283,7 +284,8 @@ def run_resumecraft_agent(
         "tailored_resume_md": tailored_resume_md,
         "battlecard": battlecard_text,
     }
-    save_memory(entry)
+    if save_history:
+        save_memory(entry)
     return {"entry": entry, "history": load_memory()}
 
 
@@ -447,6 +449,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <div>
           <label for="resume">Your Current Resume (Plain Text)</label>
           <label for="resumeFile">Import PDF or DOCX (optional)</label><input id="resumeFile" type="file" accept=".pdf,.docx" onchange="importResume(this)">
+          <label><input type="checkbox" id="saveHistory" style="width:auto"> Save results and contact details on this device (unencrypted)</label>
           <textarea id="resume" rows="8" placeholder="Paste your resume text here..."></textarea>
         </div>
         <div>
@@ -704,7 +707,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         const res = await fetch('/api/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fullName, contactInfo, company, roleTitle, resume, jd, apiKey, model })
+          body: JSON.stringify({ fullName, contactInfo, company, roleTitle, resume, jd, apiKey, model, saveHistory: document.getElementById('saveHistory').checked ? 'yes' : 'no' })
         });
         const data = await res.json();
         if (data.error) throw new Error(data.error);
@@ -945,6 +948,7 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
                     data.get("jd", ""),
                     api_key,
                     data.get("model", "gemini-2.5-flash"),
+                    save_history=data.get("saveHistory") == "yes",
                 )
                 self._send_json(result)
             except urllib.error.HTTPError as e:
