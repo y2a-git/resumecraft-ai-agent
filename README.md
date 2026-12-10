@@ -84,3 +84,7 @@ Run consented cloud provider smoke tests when credentials are available. Broaden
 ## License
 
 A license file is pending maintainer confirmation.
+
+## Release baseline — v0.1.0 (local/offline)
+
+Founder approved and PR #1 merged on 2026-12-11. Independent acceptance verified local/offline functionality, privacy, exports and UI at `3f47e6c7`; 40 tests passed, one Windows POSIX-only skip, all 12 CI jobs passed. Warm median 12.744 s; cold fallback 45.604 s. Cloud-provider live compatibility is not verified. Release tag/publication pending.
