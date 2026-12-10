@@ -1,6 +1,6 @@
 # ResumeCraft AI
 
-ResumeCraft runs a local browser workspace for tailoring a resume and preparing for interviews. It compares resume text to job-description terms, highlights relevant excerpts, preserves the supplied resume text in the export draft, and lets you compare both versions. Keyword coverage is a deterministic text heuristic. Applicant tracking systems use their own formats and rules.
+ResumeCraft runs a local browser workspace for tailoring a resume and preparing for interviews. It compares resume text to job-description terms, highlights relevant excerpts, extracts visible skills, qualifications, and experience from recognizable resume sections, preserves the supplied resume text in the export draft, and lets you compare both versions. Keyword coverage is a deterministic text heuristic. Applicant tracking systems use their own formats and rules.
 
 ## Run locally
 

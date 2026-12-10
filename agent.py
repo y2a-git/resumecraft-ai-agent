@@ -19,6 +19,7 @@ from xml.sax.saxutils import escape
 
 from documents import document_lines
 from evidence import (
+    candidate_evidence,
     contains_term,
     format_tailored_resume,
     read_suggestions,
@@ -239,6 +240,7 @@ def run_resumecraft_agent(
         line = next((line for line in excerpts.values() if contains_term(line, term)), "")
         if line:
             evidence[term] = line[:300]
+    relevant_excerpts = candidate_evidence(excerpts, scan["matched"])
     timings = {"keyword_scan": perf_counter() - started}
     warnings, suggestions = [], []
     if not api_key.strip() and not model.startswith("ollama:"):
@@ -336,6 +338,7 @@ def run_resumecraft_agent(
         "timings": {**timings, "total": perf_counter() - started},
         "original_resume": resume_text,
         "evidence": evidence,
+        "candidate_evidence": relevant_excerpts,
         "evidence_warnings": warnings,
         "suggestions": suggestions,
         "audit": audit_text,
@@ -595,7 +598,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <div class="section-title">Fit assessment</div>
         <p class="sub">Keyword overlap measures text matches. Model assessments and excerpts require candidate review.</p>
         <pre id="auditOut"></pre>
+        <h3>Matching resume excerpts</h3>
         <pre id="evidenceOut"></pre>
+        <pre id="candidateEvidence"></pre>
       </div>
 
       <!-- TAB 3: BULLET REWRITES -->
@@ -737,6 +742,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
       document.getElementById('auditOut').textContent = entry.audit;
       document.getElementById('evidenceOut').textContent = Object.entries(entry.evidence || {})
         .map(([term, excerpt]) => `${term} — ${excerpt}`).join('\n');
+      document.getElementById('candidateEvidence').textContent = Object.entries(entry.candidate_evidence || {})
+        .map(([label, excerpts]) => [label, ...excerpts.map(item => `Line ${item.line}: ${item.text}`)].join('\n'))
+        .join('\n\n');
       document.getElementById('rewritesOut').textContent = rewriteReview(entry);
       document.getElementById('battlecardOut').textContent = entry.battlecard;
     }

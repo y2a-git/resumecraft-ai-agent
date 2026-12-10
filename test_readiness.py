@@ -20,6 +20,17 @@ ARGS = ("Pat", "", "Target", "Analyst", RESUME, JD, "test-key", "gemini-2.5-flas
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_candidate_evidence_labels_reference_original_lines(self):
+        resume = "Skills\nPython, R\nProfessional Experience\nAnalyst | Example | 2021–2023\nAutomated Python reports\nEducation\nBSc Statistics"
+        entry = agent.run_resumecraft_agent(
+            "Pat", "", "Example", "Analyst", resume, JD, "", ARGS[-1]
+        )["entry"]
+        evidence = entry["candidate_evidence"]
+        self.assertEqual(evidence["Skills"][0]["line"], 2)
+        self.assertEqual(evidence["Experience"][0]["text"], "Automated Python reports")
+        self.assertEqual(evidence["Qualifications"][0]["text"], "BSc Statistics")
+
+
     @patch.object(agent, "call_model")
     def test_model_wording_stays_out_of_export(self, model):
         response = json.dumps({

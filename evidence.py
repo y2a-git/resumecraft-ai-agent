@@ -16,6 +16,45 @@ def source_excerpts(resume):
     }
 
 
+SECTION_LABELS = {
+    "skills": "Skills",
+    "core skills": "Skills",
+    "technical skills": "Skills",
+    "education": "Qualifications",
+    "qualifications": "Qualifications",
+    "certifications": "Qualifications",
+    "education & certifications": "Qualifications",
+    "experience": "Experience",
+    "work experience": "Experience",
+    "professional experience": "Experience",
+    "employment history": "Experience",
+}
+CREDENTIAL = re.compile(r"\b(?:bsc|msc|mba|phd|bachelor|master|doctorate|diploma|certified|certification)\b", re.IGNORECASE)
+EMPLOYMENT_DATES = re.compile(r"\b(?:19|20)\d{2}\b.*?\b(?:(?:19|20)\d{2}|present)\b", re.IGNORECASE)
+
+
+def candidate_evidence(excerpts, matched):
+    """Find relevant verbatim excerpts in recognizable resume sections."""
+    category = None
+    categories = {"Skills": [], "Qualifications": [], "Experience": []}
+    for number, text in excerpts.items():
+        heading = text.strip("#* :").casefold()
+        if heading in SECTION_LABELS or text.startswith("#"):
+            category = SECTION_LABELS.get(heading)
+            continue
+        dates = EMPLOYMENT_DATES.search(text)
+        label = "Qualifications" if CREDENTIAL.search(text) else "Experience" if dates else category
+        if label:
+            matching = [term for term in matched if contains_term(text, term)]
+            if matching or label == "Qualifications" or dates:
+                categories[label].append({"line": number, "text": text[:300], "matches": matching})
+    return {
+        label: sorted(items, key=lambda item: len(item["matches"]), reverse=True)[:5]
+        for label, items in categories.items()
+        if items
+    }
+
+
 def select_highlights(excerpts, matched, preferred=()):
     relevant = {
         number: sum(contains_term(text, term) for term in matched)
