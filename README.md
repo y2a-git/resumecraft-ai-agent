@@ -96,3 +96,8 @@ Added fixed-endpoint OpenAI, Groq and local Ollama model options alongside Gemin
 ### Workspace checkpoint
 
 Added light/dark theme switching, system theme detection and keyboard focus indicators. Gemini remains the default model selection. Browser visual and accessibility verification is pending.
+
+
+### Stabilization checkpoint
+
+Genuine local DOCX export is implemented with basic formatting. Added ZIP/XML integrity and unknown-model rejection tests. Word rendering remains unverified.
