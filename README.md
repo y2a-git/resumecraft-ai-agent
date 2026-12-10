@@ -101,3 +101,9 @@ Added light/dark theme switching, system theme detection and keyboard focus indi
 ### Stabilization checkpoint
 
 Genuine local DOCX export is implemented with basic formatting. Added ZIP/XML integrity and unknown-model rejection tests. Word rendering remains unverified.
+
+
+### Document capabilities
+
+For PDF/DOCX import and PDF export, install local dependencies with `python -m pip install -r requirements.txt` before starting the application. Select a text-based PDF or DOCX (up to 5 MB; PDF up to 30 pages), review extracted text, and use the PDF or Word download buttons. Scanned and encrypted PDFs are not supported.
+Basic formatting only; complex layouts and full multilingual PDF rendering are not guaranteed. Browser and office application acceptance remains pending.
