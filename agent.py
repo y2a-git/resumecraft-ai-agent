@@ -42,7 +42,8 @@ def load_memory():
     if os.path.exists(MEMORY_FILE):
         try:
             with open(MEMORY_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+                return data if isinstance(data, list) else []
         except (json.JSONDecodeError, OSError):
             return []
     return []
@@ -101,7 +102,7 @@ def build_offline_resume_md(role_title, company, resume_text, scan):
     summary_text = (
         " ".join(summary_lines)
         if summary_lines
-        else f"Results-driven {role_title} bringing proven execution tailored to {company}'s technical and business priorities."
+        else "Add a professional summary based on your actual experience."
     )
     experience_block = "\n".join(bullets) if bullets else "- Paste your experience bullets to populate this section."
 
@@ -122,12 +123,12 @@ def call_gemini(prompt, api_key, model):
     safe_model = model if model in ALLOWED_MODELS else "gemini-2.5-flash"
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{safe_model}:generateContent?key={api_key}"
+        f"{safe_model}:generateContent"
     )
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}, method="POST"
+        url, data=data, headers={"Content-Type": "application/json", "x-goog-api-key": api_key}, method="POST"
     )
     with urllib.request.urlopen(req, timeout=60) as resp:
         body = json.loads(resp.read().decode("utf-8"))
@@ -144,7 +145,7 @@ def run_resumecraft_agent(
 
     if not api_key.strip():
         audit_text = (
-            f"LOCAL ATS MATCH SCORE: {scan['score']}% ({len(scan['matched'])}/{scan['total_checked']} top JD terms matched)\n\n"
+            f"LOCAL KEYWORD MATCH (heuristic): {scan['score']}% ({len(scan['matched'])}/{scan['total_checked']} top JD terms matched)\n\n"
             f"Verified Matches Found in Your Resume:\n- {matched_str}\n\n"
             f"Missing High-Priority JD Terms:\n- {missing_str}\n\n"
             f"Recommended Next Step:\n"
@@ -433,7 +434,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         </div>
         <div style="text-align:right;">
           <div class="score-num" id="outScore">0%</div>
-          <div class="sub">Local ATS Keyword Match</div>
+          <div class="sub">Local Keyword Match (heuristic)</div>
         </div>
       </div>
 
@@ -655,6 +656,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
         ? 'ResumeCraft AI Running (Audit → Rewrite → Build Resume → Battlecard)...'
         : 'Building Tailored Resume Locally...';
 
+      if (apiKey && !confirm("Live AI sends resume and job description text to Gemini. Continue?")) {
+        btn.disabled = false;
+        btn.textContent = "Build Tailored Resume & Battlecard";
+        return;
+      }
       try {
         const res = await fetch('/api/run', {
           method: 'POST',
@@ -785,11 +791,22 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def _trusted_request(self):
+        hosts = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        return host in hosts and (origin is None or origin == f"http://{host}")
+
     def do_GET(self):
+        if not self._trusted_request():
+            self._send_json({"error": "Forbidden"}, 403)
+            return
         if self.path == "/":
             body = HTML_PAGE.encode("utf-8")
             self.send_response(200)
@@ -803,11 +820,27 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+        if not self._trusted_request():
+            self._send_json({"error": "Forbidden"}, 403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= length <= 262144:
+                self._send_json({"error": "Request too large or invalid"}, 413)
+                return
+            raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+        except (ValueError, UnicodeError):
+            self._send_json({"error": "Invalid request"}, 400)
+            return
         if self.path == "/api/run":
             try:
+                if self.headers.get_content_type() != "application/json":
+                    self._send_json({"error": "JSON required"}, 415)
+                    return
                 data = json.loads(raw)
+                if not isinstance(data, dict) or any(not isinstance(v, str) for v in data.values()) or not data.get("resume", "").strip() or not data.get("jd", "").strip():
+                    self._send_json({"error": "Resume and job description are required as text"}, 400)
+                    return
                 api_key = data.get("apiKey") or os.environ.get("GEMINI_API_KEY", "")
                 result = run_resumecraft_agent(
                     data.get("fullName", "Candidate Name"),
@@ -825,9 +858,14 @@ class ResumeCraftHandler(BaseHTTPRequestHandler):
                     {"error": f"Gemini API error ({e.code}). Check your API key or try another model."},
                     400,
                 )
-            except Exception as e:
-                self._send_json({"error": str(e)}, 500)
+            except (ValueError, TypeError):
+                self._send_json({"error": "Invalid request or provider response"}, 400)
+            except Exception:
+                self._send_json({"error": "Unable to complete the request. Check configuration and try again."}, 500)
         elif self.path == "/api/clear":
+            if self.headers.get("Origin") is None:
+                self._send_json({"error": "Origin required"}, 403)
+                return
             if os.path.exists(MEMORY_FILE):
                 os.remove(MEMORY_FILE)
             self._send_json({"status": "cleared"})
