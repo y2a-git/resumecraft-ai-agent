@@ -172,3 +172,16 @@ class PrivacyTests(unittest.TestCase):
         old = agent.load_memory()[0]
         agent.delete_memory(old["id"])
         self.assertNotIn(old["record"], {item["record"] for item in agent.load_memory()})
+
+    def test_size_limit_keeps_newest_history(self):
+        with patch.object(agent, "MAX_HISTORY_BYTES", 90):
+            for number in range(3):
+                agent.save_memory({"id": str(number) * 32, "extra": "text"})
+            self.assertEqual([item["id"] for item in agent.load_memory()], ["2" * 32])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file permissions")
+    def test_legacy_history_is_restricted_on_open(self):
+        self.history.write_text('[{"role_title":"Analyst"}]', encoding="utf-8")
+        self.history.chmod(0o644)
+        self.assertEqual(agent.load_memory()[0]["role_title"], "Analyst")
+        self.assertEqual(stat.S_IMODE(self.history.stat().st_mode), 0o600)

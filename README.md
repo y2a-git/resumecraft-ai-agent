@@ -33,7 +33,7 @@ Model rewrites cite original line numbers and appear in a separate review tab. D
 
 The app listens on IPv4 loopback and checks Host and Origin. POST requests require the matching local browser Origin. It limits request and document sizes and returns generic errors. Each model run requires confirmation before sending resume text, job-description text, and target details to the selected provider. The Ollama option sends input to the local server. Remove sensitive details from pasted text before consenting to a cloud run. The application uses keys for the request and keeps them out of saved records.
 
-History is opt-in for each run. It includes the original resume, contact details, and generated results in an unencrypted `resumecraft_memory.json` file in the working directory. Writes replace the file atomically, with owner-only file permissions on POSIX for new writes. Turning history off leaves previously saved records on disk. Use **Delete** or **Clear History** to remove saved records. Windows file access follows the folder's access controls. Use a private working folder on a shared computer.
+History is opt-in for each run. It includes the original resume, contact details, and generated results in an unencrypted `resumecraft_memory.json` file in the working directory. Writes replace the file atomically, with owner-only permissions on POSIX. Opening previously saved history also restricts its POSIX permissions. History retains up to 30 runs within a 32 MiB file budget. Turning history off leaves previously saved records on disk. Use **Delete** or **Clear History** to remove saved records. Windows file access follows the folder's access controls. Use a private working folder on a shared computer.
 
 ## Verification and benchmark
 
